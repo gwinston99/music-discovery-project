@@ -1,0 +1,6 @@
+# Copy this file to local.properties and replace placeholders with real credentials.
+# Do NOT commit local.properties to version control.
+# sdk.dir=/path/to/your/Android/Sdk
+
+DISCOGS_TOKEN=YOUR_DISCOGS_PERSONAL_ACCESS_TOKEN
+ALLMUSIC_CLOUD_RUN_URL=https://YOUR_ALLMUSIC_CLOUD_RUN_URL.run.app/
