@@ -80,8 +80,8 @@ fun PlaylistBuilderScreen(
             viewModel.setError("Unable to access host Activity for Google OAuth.")
             return@rememberLauncherForActivityResult
         }
-        if (result.resultCode != Activity.RESULT_OK) {
-            viewModel.setError("Google OAuth authorization was cancelled.")
+        if (result.resultCode != Activity.RESULT_OK && result.data == null) {
+            viewModel.setError("Google OAuth authorization was cancelled (resultCode=${result.resultCode}).")
             return@rememberLauncherForActivityResult
         }
 
