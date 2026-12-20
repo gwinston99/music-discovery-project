@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 
 data class PlaylistBuilderUiState(
     val playlistTitle: String = "",
@@ -88,6 +89,10 @@ class PlaylistBuilderViewModel(
         playlistDraftStore.removeTrack(trackId)
     }
 
+    fun setProgress(message: String) {
+        _uiState.update { it.copy(isSaving = true, progressMessage = message, errorMessage = null) }
+    }
+
     fun setError(message: String) {
         _uiState.update { it.copy(isSaving = false, progressMessage = null, errorMessage = message) }
     }
@@ -143,12 +148,19 @@ class PlaylistBuilderViewModel(
                 }
                 onPlaylistCreated(result)
             }.onFailure { error ->
+                val detail = if (error is HttpException) {
+                    val body = runCatching { error.response()?.errorBody()?.string() }.getOrNull()
+                    val snippet = body?.take(240)?.trim().orEmpty()
+                    if (snippet.isNotEmpty()) "YouTube API HTTP ${error.code()}: $snippet"
+                    else "YouTube API HTTP ${error.code()}: ${error.message()}"
+                } else {
+                    error.localizedMessage ?: "Failed to create YouTube Music playlist."
+                }
                 _uiState.update {
                     it.copy(
                         isSaving = false,
                         progressMessage = null,
-                        errorMessage = error.localizedMessage
-                            ?: "Failed to create YouTube Music playlist."
+                        errorMessage = detail
                     )
                 }
             }

@@ -102,7 +102,7 @@ fun PlaylistBuilderScreen(
             viewModel.setError("Unable to start Google OAuth without an Activity.")
             return
         }
-        viewModel.clearStatus()
+        viewModel.setProgress("Requesting Google OAuth authorization...")
         YouTubeAuthManager.requestYouTubeAuthorization(
             activity = activity,
             onAccessToken = { accessToken ->
@@ -151,6 +151,16 @@ fun PlaylistBuilderScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (uiState.errorMessage != null) {
+                        Text(
+                            text = uiState.errorMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
                     if (uiState.progressMessage != null) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
