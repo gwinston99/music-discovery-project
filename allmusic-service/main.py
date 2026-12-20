@@ -56,6 +56,27 @@ class DebugLineageResponse(BaseModel):
     diagnostics: list[str]
 
 
+class CuratePlaylistRequest(BaseModel):
+    seed_artist: str = ""
+    artists: list[str] = []
+    include_seed_artist: bool = True
+    target_track_count: int = 15
+    track_depth: str = "popular"
+    mood: Optional[str] = None
+    vocal_preference: str = "vocals"
+    recording_setting: str = "studio"
+
+
+class CuratedTrackItem(BaseModel):
+    artist: str
+    title: str
+    search_query: str
+
+
+class CuratePlaylistResponse(BaseModel):
+    tracks: list[CuratedTrackItem]
+
+
 class RateLimitedMusicBrainz:
     """Enforces MusicBrainz's 1 request/second policy with polite 503 retry."""
 
@@ -756,9 +777,148 @@ async def _fetch_hybrid_lineage(
 async def health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "version": "2.1.0",
+        "version": "2.2.0",
         "gemini_grounding_enabled": bool(os.getenv("GEMINI_API_KEY", "").strip()),
     }
+
+
+@app.post("/curate", response_model=CuratePlaylistResponse)
+async def curate_playlist(req: CuratePlaylistRequest) -> CuratePlaylistResponse:
+    assert http_client is not None
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="GEMINI_API_KEY is not configured on this service.")
+
+    target_count = max(1, min(req.target_track_count, 50))
+    seed_clean = req.seed_artist.strip()
+    seed_key = seed_clean.casefold()
+
+    pool: list[str] = []
+    if req.include_seed_artist and seed_clean:
+        pool.append(seed_clean)
+    for a in req.artists:
+        cleaned = " ".join(a.split()).strip()
+        if not cleaned:
+            continue
+        if not req.include_seed_artist and seed_key and cleaned.casefold() == seed_key:
+            continue
+        pool.append(cleaned)
+    pool = _dedupe_preserve_order(pool, limit=25)
+
+    if not pool:
+        raise HTTPException(status_code=400, detail="No artists available to curate tracks for.")
+
+    depth_desc = (
+        "DEEP CUTS (lesser-known album tracks, B-sides, fan-favorite deep cuts; avoid obvious #1 greatest hits)"
+        if req.track_depth.lower() == "deep"
+        else "POPULAR TRACKS (well-known hits, signature classics, essential tracks)"
+    )
+
+    mood_map = {
+        "high_energy": "HIGH ENERGY (upbeat, driving, intense, energetic tracks)",
+        "chill": "CHILL (relaxed, atmospheric, laid-back, mellow tracks)",
+        "focus": "FOCUS (steady, immersive, non-distracting, hypnotic or flowing tracks ideal for deep focus)",
+        "party": "PARTY (fun, groovy, danceable, crowd-pleasing tracks)",
+    }
+    mood_key = (req.mood or "").strip().lower()
+    mood_desc = mood_map.get(mood_key, "Any mood matching the artists naturally")
+
+    vocal_desc = (
+        "INSTRUMENTAL ONLY (strictly purely instrumental tracks with NO singing or lead vocals)"
+        if req.vocal_preference.lower() == "instrumental"
+        else "WITH VOCALS (songs featuring vocals/singing)"
+    )
+
+    setting_desc = (
+        "LIVE RECORDINGS ONLY (iconic live concert performances; include 'live' or the concert name in search_query)"
+        if req.recording_setting.lower() == "live"
+        else "STUDIO RECORDINGS ONLY (original studio album tracks; avoid live bootlegs or concerts)"
+    )
+
+    seed_rule = (
+        f"DO NOT include ANY tracks by '{seed_clean}'."
+        if not req.include_seed_artist and seed_clean
+        else "Include tracks from the seed artist alongside the other selected artists."
+    )
+
+    prompt = (
+        f"You are an expert music curator. Build a verified playlist of EXACTLY {target_count} real tracks "
+        f"drawn from these artists: {', '.join(pool)}.\n\n"
+        f"Strict playlist criteria:\n"
+        f"1. Seed artist rule: {seed_rule}\n"
+        f"2. Track selection depth: {depth_desc}\n"
+        f"3. Mood: {mood_desc}\n"
+        f"4. Vocals: {vocal_desc}\n"
+        f"5. Recording type: {setting_desc}\n"
+        f"6. Distribute tracks thoughtfully across the listed artists with NO duplicate songs.\n"
+        f"7. Only include REAL tracks verified to exist by those artists.\n\n"
+        f'Return ONLY a valid JSON object: {{"tracks": [{{"artist": "...", "title": "...", "search_query": "..."}}]}}\n'
+        f"Make 'search_query' an optimal YouTube Music search query for that exact track and recording type "
+        f"(e.g. include 'live' for live recordings or 'official audio' for studio recordings)."
+    )
+
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+    use_vertex = os.getenv("USE_VERTEX_AI", "").strip().lower() in {"1", "true", "yes"}
+    endpoint = (
+        f"{VERTEX_EXPRESS_BASE_URL}/{model}:generateContent"
+        if use_vertex
+        else f"{GEMINI_API_BASE_URL}/{model}:generateContent"
+    )
+
+    body = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "tools": [{"google_search": {}}],
+        "generationConfig": {"temperature": 0.3},
+    }
+
+    resp = await http_client.post(
+        endpoint,
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        },
+        json=body,
+        timeout=40.0,
+    )
+    if resp.status_code != 200:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Gemini curation failed with HTTP {resp.status_code}: {resp.text[:200]}",
+        )
+
+    data = resp.json()
+    candidates = data.get("candidates") or []
+    parts = ((candidates[0].get("content") or {}).get("parts")) if candidates else []
+    combined_text = "\n".join(str(p.get("text", "")) for p in (parts or []) if isinstance(p, dict))
+    parsed = _extract_json_object(combined_text)
+    raw_tracks = (parsed or {}).get("tracks") if isinstance(parsed, dict) else None
+    if not isinstance(raw_tracks, list):
+        raise HTTPException(status_code=502, detail="Curator did not return a valid track list.")
+
+    curated: list[CuratedTrackItem] = []
+    seen_keys: set[str] = set()
+    for item in raw_tracks:
+        if not isinstance(item, dict):
+            continue
+        artist = " ".join(str(item.get("artist") or "").split()).strip()
+        title = " ".join(str(item.get("title") or "").split()).strip()
+        if not artist or not title:
+            continue
+        if not req.include_seed_artist and seed_key and artist.casefold() == seed_key:
+            continue
+        dedupe_key = f"{artist.casefold()}::{title.casefold()}"
+        if dedupe_key in seen_keys:
+            continue
+        seen_keys.add(dedupe_key)
+        default_suffix = "live" if req.recording_setting.lower() == "live" else "official audio"
+        search_query = " ".join(str(item.get("search_query") or "").split()).strip()
+        if not search_query:
+            search_query = f"{artist} - {title} {default_suffix}"
+        curated.append(CuratedTrackItem(artist=artist, title=title, search_query=search_query))
+        if len(curated) >= target_count:
+            break
+
+    return CuratePlaylistResponse(tracks=curated)
 
 
 @app.get("/debug", response_model=DebugLineageResponse)

@@ -11,6 +11,8 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,13 +38,16 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -56,11 +61,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.musicdiscovery.app.auth.YouTubeAuthManager
+import com.musicdiscovery.app.data.model.PlaylistMood
 import com.musicdiscovery.app.data.model.PlaylistPrivacy
 import com.musicdiscovery.app.data.model.PlaylistTrackCandidate
+import com.musicdiscovery.app.data.model.RecordingSetting
+import com.musicdiscovery.app.data.model.TrackDepth
+import com.musicdiscovery.app.data.model.TrackSource
+import com.musicdiscovery.app.data.model.VocalPreference
 import com.musicdiscovery.app.ui.viewmodel.PlaylistBuilderViewModel
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val TrackCountPresets = listOf(10, 15, 20, 30, 50)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PlaylistBuilderScreen(
     viewModel: PlaylistBuilderViewModel,
@@ -68,7 +81,19 @@ fun PlaylistBuilderScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
-    val selectedCount = tracks.count { it.isSelected }
+    val options = uiState.options
+
+    val selectedTracks = tracks.filter { it.isSelected }
+    val selectedCount = selectedTracks.size
+    val hasSeedSource = options.includeSeedArtist && uiState.seedArtist.isNotBlank()
+    val hasDynamicArtistPool = hasSeedSource ||
+        selectedTracks.any { it.source == TrackSource.LINEAGE && it.youtubeVideoId.isNullOrBlank() }
+    val canSave = !uiState.isSaving && (selectedCount > 0 || hasSeedSource)
+    val buttonTrackCount = if (hasDynamicArtistPool) {
+        options.targetTrackCount
+    } else {
+        minOf(selectedCount, options.targetTrackCount)
+    }
 
     val context = LocalContext.current
     val activity = context.findActivity()
@@ -180,7 +205,7 @@ fun PlaylistBuilderScreen(
 
                     Button(
                         onClick = ::startSaveToYouTubeMusic,
-                        enabled = !uiState.isSaving && selectedCount > 0,
+                        enabled = canSave,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(
@@ -193,7 +218,7 @@ fun PlaylistBuilderScreen(
                             text = if (uiState.isSaving) {
                                 "Saving to YouTube Music..."
                             } else {
-                                "Save to YouTube Music ($selectedCount)"
+                                "Save to YouTube Music ($buttonTrackCount tracks)"
                             }
                         )
                     }
@@ -327,6 +352,187 @@ fun PlaylistBuilderScreen(
                 }
             }
 
+            // Playlist Curation Preferences Card (all 6 controls)
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Playlist Preferences",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+
+                        // 1. Include Seed Artist toggle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Include seed artist",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                val seedHint = if (uiState.seedArtist.isNotBlank()) {
+                                    if (options.includeSeedArtist) {
+                                        "Include tracks by ${uiState.seedArtist}"
+                                    } else {
+                                        "Exclude ${uiState.seedArtist} (related artists only)"
+                                    }
+                                } else {
+                                    "Include tracks from the initial seed artist"
+                                }
+                                Text(
+                                    text = seedHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = options.includeSeedArtist,
+                                onCheckedChange = viewModel::onIncludeSeedArtistChange
+                            )
+                        }
+
+                        HorizontalDivider()
+
+                        // 2. Total Playlist Track Count
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Number of tracks",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "${options.targetTrackCount} tracks",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Slider(
+                                value = options.targetTrackCount.toFloat(),
+                                onValueChange = { viewModel.onTargetTrackCountChange(it.roundToInt()) },
+                                valueRange = 5f..50f,
+                                steps = 44
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                TrackCountPresets.forEach { preset ->
+                                    FilterChip(
+                                        selected = options.targetTrackCount == preset,
+                                        onClick = { viewModel.onTargetTrackCountChange(preset) },
+                                        label = { Text("$preset") }
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider()
+
+                        // 3. Popular vs Deep Tracks
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Track selection",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TrackDepth.entries.forEach { depth ->
+                                    FilterChip(
+                                        selected = options.trackDepth == depth,
+                                        onClick = { viewModel.onTrackDepthChange(depth) },
+                                        label = { Text(depth.label) }
+                                    )
+                                }
+                            }
+                        }
+
+                        // 4. Mood (High Energy, Chill, Focus, Party)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Mood",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = options.mood?.label ?: "Any (optional)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                PlaylistMood.entries.forEach { mood ->
+                                    FilterChip(
+                                        selected = options.mood == mood,
+                                        onClick = { viewModel.onMoodChange(mood) },
+                                        label = { Text(mood.label) }
+                                    )
+                                }
+                            }
+                        }
+
+                        // 5. Vocals vs Instrumental Only
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Vocals",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                VocalPreference.entries.forEach { vocal ->
+                                    FilterChip(
+                                        selected = options.vocalPreference == vocal,
+                                        onClick = { viewModel.onVocalPreferenceChange(vocal) },
+                                        label = { Text(vocal.label) }
+                                    )
+                                }
+                            }
+                        }
+
+                        // 6. Studio vs Live
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Recording type",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                RecordingSetting.entries.forEach { setting ->
+                                    FilterChip(
+                                        selected = options.recordingSetting == setting,
+                                        onClick = { viewModel.onRecordingSettingChange(setting) },
+                                        label = { Text(setting.label) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Manual Track Entry Card
             item {
                 Card(
@@ -378,7 +584,7 @@ fun PlaylistBuilderScreen(
                 }
             }
 
-            // Track Selection Header
+            // Track / Artist Selection Header
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -386,7 +592,7 @@ fun PlaylistBuilderScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Selected Tracks ($selectedCount / ${tracks.size})",
+                        text = "Selected Artists & Tracks ($selectedCount / ${tracks.size})",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -407,8 +613,13 @@ fun PlaylistBuilderScreen(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                         )
                     ) {
+                        val emptyText = if (hasSeedSource) {
+                            "No additional artists queued yet. Tap 'Save to YouTube Music' to build a ${options.targetTrackCount}-track ${uiState.seedArtist} playlist, or tap + next to related artists on the Discovery screen."
+                        } else {
+                            "No artists or tracks queued yet. Tap + next to artists, Discogs releases, or live Archive.org tracks on the Discovery screen, or enable 'Include seed artist' above."
+                        }
                         Text(
-                            text = "No tracks queued yet. Tap + next to artists, Discogs releases, or live Archive.org tracks on the Discovery screen, or add a custom track above.",
+                            text = emptyText,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(16.dp)
@@ -438,6 +649,7 @@ private fun PlaylistTrackRow(
     onToggle: () -> Unit,
     onRemove: () -> Unit
 ) {
+    val isArtistBucket = track.source == TrackSource.LINEAGE && track.youtubeVideoId == null
     Card(
         modifier = Modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
@@ -458,14 +670,18 @@ private fun PlaylistTrackRow(
                     .padding(horizontal = 4.dp)
             ) {
                 Text(
-                    text = track.title,
+                    text = if (isArtistBucket) track.artist else track.title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${track.artist} • ${track.source.label}",
+                    text = if (isArtistBucket) {
+                        "${track.source.label} artist"
+                    } else {
+                        "${track.artist} • ${track.source.label}"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

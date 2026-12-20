@@ -74,6 +74,37 @@ enum class PlaylistPrivacy(val apiValue: String, val label: String) {
     PUBLIC("public", "Public")
 }
 
+enum class TrackDepth(val apiValue: String, val label: String) {
+    POPULAR("popular", "Popular"),
+    DEEP("deep", "Deep Tracks")
+}
+
+enum class PlaylistMood(val apiValue: String, val label: String) {
+    HIGH_ENERGY("high_energy", "High Energy"),
+    CHILL("chill", "Chill"),
+    FOCUS("focus", "Focus"),
+    PARTY("party", "Party")
+}
+
+enum class VocalPreference(val apiValue: String, val label: String) {
+    WITH_VOCALS("vocals", "With Vocals"),
+    INSTRUMENTAL_ONLY("instrumental", "Instrumental Only")
+}
+
+enum class RecordingSetting(val apiValue: String, val label: String) {
+    STUDIO("studio", "Studio"),
+    LIVE("live", "Live")
+}
+
+data class PlaylistGenerationOptions(
+    val includeSeedArtist: Boolean = true,
+    val targetTrackCount: Int = 15,
+    val trackDepth: TrackDepth = TrackDepth.POPULAR,
+    val mood: PlaylistMood? = null,
+    val vocalPreference: VocalPreference = VocalPreference.WITH_VOCALS,
+    val recordingSetting: RecordingSetting = RecordingSetting.STUDIO
+)
+
 data class CreatedPlaylistResult(
     val playlistId: String,
     val title: String,

@@ -43,7 +43,10 @@ class AppContainer(context: Context) {
         json = json
     )
 
-    val youTubeRepository = YouTubeRepository(youTubeApi)
+    val youTubeRepository = YouTubeRepository(
+        youTubeApi = youTubeApi,
+        allMusicApi = allMusicApi
+    )
 
     val playlistDraftStore = PlaylistDraftStore()
 

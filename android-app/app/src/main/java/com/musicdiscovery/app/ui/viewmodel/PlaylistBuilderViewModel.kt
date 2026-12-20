@@ -4,9 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.musicdiscovery.app.data.model.CreatedPlaylistResult
+import com.musicdiscovery.app.data.model.PlaylistGenerationOptions
+import com.musicdiscovery.app.data.model.PlaylistMood
 import com.musicdiscovery.app.data.model.PlaylistPrivacy
 import com.musicdiscovery.app.data.model.PlaylistTrackCandidate
+import com.musicdiscovery.app.data.model.RecordingSetting
+import com.musicdiscovery.app.data.model.TrackDepth
 import com.musicdiscovery.app.data.model.TrackSource
+import com.musicdiscovery.app.data.model.VocalPreference
 import com.musicdiscovery.app.data.repository.PlaylistDraftStore
 import com.musicdiscovery.app.data.repository.YouTubeRepository
 import com.musicdiscovery.app.di.AppContainer
@@ -18,9 +23,11 @@ import kotlinx.coroutines.launch
 import retrofit2.HttpException
 
 data class PlaylistBuilderUiState(
+    val seedArtist: String = "",
     val playlistTitle: String = "",
     val playlistDescription: String = "Curated with Music Discovery",
     val privacy: PlaylistPrivacy = PlaylistPrivacy.PRIVATE,
+    val options: PlaylistGenerationOptions = PlaylistGenerationOptions(),
     val customArtistInput: String = "",
     val customTrackInput: String = "",
     val isSaving: Boolean = false,
@@ -38,6 +45,7 @@ class PlaylistBuilderViewModel(
 
     private val _uiState = MutableStateFlow(
         PlaylistBuilderUiState(
+            seedArtist = playlistDraftStore.seedArtist.value,
             playlistTitle = buildDefaultTitle(playlistDraftStore.seedArtist.value)
         )
     )
@@ -53,6 +61,43 @@ class PlaylistBuilderViewModel(
 
     fun onPrivacyChange(privacy: PlaylistPrivacy) {
         _uiState.update { it.copy(privacy = privacy) }
+    }
+
+    fun onIncludeSeedArtistChange(include: Boolean) {
+        _uiState.update { state ->
+            state.copy(options = state.options.copy(includeSeedArtist = include))
+        }
+    }
+
+    fun onTargetTrackCountChange(count: Int) {
+        _uiState.update { state ->
+            state.copy(options = state.options.copy(targetTrackCount = count.coerceIn(1, 50)))
+        }
+    }
+
+    fun onTrackDepthChange(depth: TrackDepth) {
+        _uiState.update { state ->
+            state.copy(options = state.options.copy(trackDepth = depth))
+        }
+    }
+
+    fun onMoodChange(mood: PlaylistMood?) {
+        _uiState.update { state ->
+            val nextMood = if (state.options.mood == mood) null else mood
+            state.copy(options = state.options.copy(mood = nextMood))
+        }
+    }
+
+    fun onVocalPreferenceChange(preference: VocalPreference) {
+        _uiState.update { state ->
+            state.copy(options = state.options.copy(vocalPreference = preference))
+        }
+    }
+
+    fun onRecordingSettingChange(setting: RecordingSetting) {
+        _uiState.update { state ->
+            state.copy(options = state.options.copy(recordingSetting = setting))
+        }
     }
 
     fun onCustomArtistChange(value: String) {
@@ -106,13 +151,15 @@ class PlaylistBuilderViewModel(
         onPlaylistCreated: (CreatedPlaylistResult) -> Unit
     ) {
         val state = _uiState.value
+        val seedArtist = playlistDraftStore.seedArtist.value.trim()
         val selectedTracks = tracks.value.filter { it.isSelected }
+        val hasSeedSource = state.options.includeSeedArtist && seedArtist.isNotEmpty()
         val title = state.playlistTitle.trim().ifEmpty {
-            buildDefaultTitle(playlistDraftStore.seedArtist.value)
+            buildDefaultTitle(seedArtist)
         }
 
-        if (selectedTracks.isEmpty()) {
-            setError("Select at least one track before saving to YouTube Music.")
+        if (selectedTracks.isEmpty() && !hasSeedSource) {
+            setError("Select at least one artist/track or enable 'Include seed artist'.")
             return
         }
 
@@ -120,7 +167,7 @@ class PlaylistBuilderViewModel(
             _uiState.update {
                 it.copy(
                     isSaving = true,
-                    progressMessage = "Authorizing with YouTube Music...",
+                    progressMessage = "Preparing your playlist...",
                     errorMessage = null,
                     createdPlaylist = null
                 )
@@ -132,7 +179,9 @@ class PlaylistBuilderViewModel(
                     title = title,
                     description = state.playlistDescription,
                     privacy = state.privacy,
+                    seedArtist = seedArtist,
                     tracks = selectedTracks,
+                    options = state.options,
                     onProgress = { progress ->
                         _uiState.update { it.copy(progressMessage = progress) }
                     }

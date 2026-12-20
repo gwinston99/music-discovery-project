@@ -91,10 +91,16 @@ data class YouTubeSearchResponseDto(
 
 @Serializable
 data class YouTubeSearchItemDto(
-    val id: YouTubeSearchItemIdDto? = null
+    val id: YouTubeSearchItemIdDto? = null,
+    val snippet: YouTubeSearchItemSnippetDto? = null
 )
 
 @Serializable
 data class YouTubeSearchItemIdDto(
     val videoId: String? = null
+)
+
+@Serializable
+data class YouTubeSearchItemSnippetDto(
+    val title: String = ""
 )

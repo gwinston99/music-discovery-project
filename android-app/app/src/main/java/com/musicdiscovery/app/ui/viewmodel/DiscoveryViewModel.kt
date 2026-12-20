@@ -158,7 +158,7 @@ class DiscoveryViewModel(
     fun addLineageArtistToPlaylist(artistName: String): Boolean {
         return playlistDraftStore.addTrack(
             artist = artistName,
-            title = "$artistName essentials",
+            title = artistName,
             source = TrackSource.LINEAGE
         )
     }
