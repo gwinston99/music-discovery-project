@@ -782,6 +782,14 @@ async def health() -> dict[str, Any]:
     }
 
 
+def _normalize_artist_match_key(name: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9\s]", " ", name.casefold())
+    tokens = cleaned.split()
+    if tokens and tokens[0] == "the" and len(tokens) > 1:
+        tokens = tokens[1:]
+    return " ".join(tokens)
+
+
 @app.post("/curate", response_model=CuratePlaylistResponse)
 async def curate_playlist(req: CuratePlaylistRequest) -> CuratePlaylistResponse:
     assert http_client is not None
@@ -791,7 +799,7 @@ async def curate_playlist(req: CuratePlaylistRequest) -> CuratePlaylistResponse:
 
     target_count = max(1, min(req.target_track_count, 50))
     seed_clean = req.seed_artist.strip()
-    seed_key = seed_clean.casefold()
+    seed_match_key = _normalize_artist_match_key(seed_clean) if seed_clean else ""
 
     pool: list[str] = []
     if req.include_seed_artist and seed_clean:
@@ -800,7 +808,7 @@ async def curate_playlist(req: CuratePlaylistRequest) -> CuratePlaylistResponse:
         cleaned = " ".join(a.split()).strip()
         if not cleaned:
             continue
-        if not req.include_seed_artist and seed_key and cleaned.casefold() == seed_key:
+        if not req.include_seed_artist and seed_match_key and _normalize_artist_match_key(cleaned) == seed_match_key:
             continue
         pool.append(cleaned)
     pool = _dedupe_preserve_order(pool, limit=25)
@@ -808,53 +816,65 @@ async def curate_playlist(req: CuratePlaylistRequest) -> CuratePlaylistResponse:
     if not pool:
         raise HTTPException(status_code=400, detail="No artists available to curate tracks for.")
 
+    # Map normalized artist key -> exact canonical artist name from the user's allowed pool.
+    allowed_artist_map: dict[str, str] = {}
+    for canonical in pool:
+        norm = _normalize_artist_match_key(canonical)
+        if norm:
+            allowed_artist_map[norm] = canonical
+
     depth_desc = (
-        "DEEP CUTS (lesser-known album tracks, B-sides, fan-favorite deep cuts; avoid obvious #1 greatest hits)"
+        "DEEP CUTS ONLY: lesser-known album tracks, B-sides, and fan-favorite deep cuts. "
+        "STRICTLY EXCLUDE top-5 greatest hits and lead radio singles."
         if req.track_depth.lower() == "deep"
-        else "POPULAR TRACKS (well-known hits, signature classics, essential tracks)"
+        else "POPULAR TRACKS ONLY: well-known hits, signature classics, and widely recognized essential songs."
     )
 
     mood_map = {
-        "high_energy": "HIGH ENERGY (upbeat, driving, intense, energetic tracks)",
-        "chill": "CHILL (relaxed, atmospheric, laid-back, mellow tracks)",
-        "focus": "FOCUS (steady, immersive, non-distracting, hypnotic or flowing tracks ideal for deep focus)",
-        "party": "PARTY (fun, groovy, danceable, crowd-pleasing tracks)",
+        "high_energy": "HIGH ENERGY ONLY: upbeat, driving, intense, fast-paced, high-energy tracks.",
+        "chill": "CHILL ONLY: relaxed, mellow, laid-back, atmospheric, calm tracks.",
+        "focus": "FOCUS ONLY: steady, immersive, hypnotic, flowing tracks suitable for concentration.",
+        "party": "PARTY ONLY: fun, groovy, danceable, upbeat crowd-pleasing tracks.",
     }
     mood_key = (req.mood or "").strip().lower()
-    mood_desc = mood_map.get(mood_key, "Any mood matching the artists naturally")
+    mood_desc = mood_map.get(mood_key, "Any mood matching these artists naturally.")
 
     vocal_desc = (
-        "INSTRUMENTAL ONLY (strictly purely instrumental tracks with NO singing or lead vocals)"
+        "INSTRUMENTAL ONLY: STRICTLY genuine instrumental compositions with ZERO lead vocals/singing. "
+        "Never select songs with lyrics or karaoke/backing tracks."
         if req.vocal_preference.lower() == "instrumental"
-        else "WITH VOCALS (songs featuring vocals/singing)"
+        else "WITH VOCALS ONLY: songs that feature lead vocals/singing (do not select pure instrumentals)."
     )
 
     setting_desc = (
-        "LIVE RECORDINGS ONLY (iconic live concert performances; include 'live' or the concert name in search_query)"
+        "LIVE RECORDINGS ONLY: genuine official live concert performances by these artists. "
+        "Include 'live' (and concert/venue if iconic) in search_query."
         if req.recording_setting.lower() == "live"
-        else "STUDIO RECORDINGS ONLY (original studio album tracks; avoid live bootlegs or concerts)"
+        else "STUDIO RECORDINGS ONLY: original studio album tracks only (strictly NO live recordings, concerts, or unplugged versions)."
     )
 
     seed_rule = (
-        f"DO NOT include ANY tracks by '{seed_clean}'."
+        f"STRICTLY FORBIDDEN: Do NOT include ANY track by '{seed_clean}'."
         if not req.include_seed_artist and seed_clean
-        else "Include tracks from the seed artist alongside the other selected artists."
+        else "Include tracks from the seed artist alongside the other listed artists."
     )
 
     prompt = (
-        f"You are an expert music curator. Build a verified playlist of EXACTLY {target_count} real tracks "
-        f"drawn from these artists: {', '.join(pool)}.\n\n"
-        f"Strict playlist criteria:\n"
-        f"1. Seed artist rule: {seed_rule}\n"
-        f"2. Track selection depth: {depth_desc}\n"
-        f"3. Mood: {mood_desc}\n"
-        f"4. Vocals: {vocal_desc}\n"
-        f"5. Recording type: {setting_desc}\n"
-        f"6. Distribute tracks thoughtfully across the listed artists with NO duplicate songs.\n"
-        f"7. Only include REAL tracks verified to exist by those artists.\n\n"
+        f"You are a strict, accuracy-first music curator. Build a verified playlist of up to {target_count} REAL tracks "
+        f"performed EXCLUSIVELY by these exact artists: {', '.join(pool)}.\n\n"
+        f"HARD RULES (never violate any of these):\n"
+        f"1. ALLOWED ARTISTS ONLY: Every track's \"artist\" field MUST be copied verbatim from this exact list: {pool}. "
+        f"NEVER include any other artist, solo member not in the list, cover artist, or tribute band.\n"
+        f"2. Seed artist rule: {seed_rule}\n"
+        f"3. Track selection depth: {depth_desc}\n"
+        f"4. Mood: {mood_desc}\n"
+        f"5. Vocals: {vocal_desc}\n"
+        f"6. Recording type: {setting_desc}\n"
+        f"7. Distribute tracks across the listed artists with NO duplicate songs. "
+        f"If fewer than {target_count} real tracks by these exact artists truly meet ALL rules, return ONLY those that strictly qualify.\n"
+        f"8. Only include REAL, verified songs by those exact artists — never invent titles.\n\n"
         f'Return ONLY a valid JSON object: {{"tracks": [{{"artist": "...", "title": "...", "search_query": "..."}}]}}\n'
-        f"Make 'search_query' an optimal YouTube Music search query for that exact track and recording type "
-        f"(e.g. include 'live' for live recordings or 'official audio' for studio recordings)."
+        f"Format 'search_query' as '\"<artist>\" \"<title>\" live' for live recordings or '\"<artist>\" \"<title>\" official audio' for studio recordings."
     )
 
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
@@ -868,7 +888,7 @@ async def curate_playlist(req: CuratePlaylistRequest) -> CuratePlaylistResponse:
     body = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "tools": [{"google_search": {}}],
-        "generationConfig": {"temperature": 0.3},
+        "generationConfig": {"temperature": 0.15},
     }
 
     resp = await http_client.post(
@@ -878,7 +898,7 @@ async def curate_playlist(req: CuratePlaylistRequest) -> CuratePlaylistResponse:
             "x-goog-api-key": api_key,
         },
         json=body,
-        timeout=40.0,
+        timeout=45.0,
     )
     if resp.status_code != 200:
         raise HTTPException(
@@ -900,21 +920,41 @@ async def curate_playlist(req: CuratePlaylistRequest) -> CuratePlaylistResponse:
     for item in raw_tracks:
         if not isinstance(item, dict):
             continue
-        artist = " ".join(str(item.get("artist") or "").split()).strip()
+        raw_artist = " ".join(str(item.get("artist") or "").split()).strip()
         title = " ".join(str(item.get("title") or "").split()).strip()
-        if not artist or not title:
+        if not raw_artist or not title:
             continue
-        if not req.include_seed_artist and seed_key and artist.casefold() == seed_key:
+
+        # STRICT ALLOWLIST: reject any artist not in the user's exact selected pool.
+        norm_artist = _normalize_artist_match_key(raw_artist)
+        canonical_artist = allowed_artist_map.get(norm_artist)
+        if not canonical_artist:
+            logger.info("Curate rejected off-list artist: %r (allowed=%s)", raw_artist, pool)
             continue
-        dedupe_key = f"{artist.casefold()}::{title.casefold()}"
+
+        if not req.include_seed_artist and seed_match_key and norm_artist == seed_match_key:
+            continue
+
+        # Reject obvious studio/live contradictions in returned title
+        lower_title = title.casefold()
+        if req.recording_setting.lower() == "studio" and any(
+            k in lower_title for k in ("(live", "[live", "live at ", "live in ", "live from ", "unplugged")
+        ):
+            continue
+        if req.vocal_preference.lower() == "vocals" and "instrumental" in lower_title:
+            continue
+
+        dedupe_key = f"{norm_artist}::{title.casefold()}"
         if dedupe_key in seen_keys:
             continue
         seen_keys.add(dedupe_key)
+
         default_suffix = "live" if req.recording_setting.lower() == "live" else "official audio"
         search_query = " ".join(str(item.get("search_query") or "").split()).strip()
-        if not search_query:
-            search_query = f"{artist} - {title} {default_suffix}"
-        curated.append(CuratedTrackItem(artist=artist, title=title, search_query=search_query))
+        if not search_query or norm_artist not in _normalize_artist_match_key(search_query):
+            search_query = f'"{canonical_artist}" "{title}" {default_suffix}'
+
+        curated.append(CuratedTrackItem(artist=canonical_artist, title=title, search_query=search_query))
         if len(curated) >= target_count:
             break
 
