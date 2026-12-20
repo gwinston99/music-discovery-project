@@ -45,6 +45,21 @@ jobs:
             printf '%s' "$KEYSTORE_B64" | base64 --decode > android-app/debug.keystore
           fi
 
+      - name: Polish launcher icon edges (flood-fill outer white border to deep navy)
+        run: |
+          if command -v convert >/dev/null 2>&1; then
+            for img in \
+              android-app/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.jpg \
+              android-app/app/src/main/res/mipmap-xxxhdpi/ic_launcher.jpg \
+              android-app/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.jpg \
+              android-app/app/src/main/res/drawable-nodpi/ic_brand_logo.jpg; do
+              convert "$img" -fuzz 18% -fill '#0B1738' \
+                -draw 'color 0,0 floodfill' -draw 'color 1023,0 floodfill' \
+                -draw 'color 0,1023 floodfill' -draw 'color 1023,1023 floodfill' \
+                -resize 512x512 -quality 92 "$img"
+            done
+          fi
+
       - name: Build Debug APK
         working-directory: android-app
         run: gradle assembleDebug

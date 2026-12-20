@@ -1,64 +1,79 @@
 package com.musicdiscovery.app.ui.theme
 
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF4F46E5),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0E7FF),
-    onPrimaryContainer = Color(0xFF1E1B4B),
-    secondary = Color(0xFF0D9488),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFCCFBF1),
-    onSecondaryContainer = Color(0xFF134E4A),
-    tertiary = Color(0xFFD97706),
-    onTertiary = Color.White,
-    background = Color(0xFFF8FAFC),
-    surface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFFF1F5F9),
-    onSurfaceVariant = Color(0xFF475569)
+// Deep Midnight Blue Material 3 Palette inspired by the app icon's
+// midnight navy canvas, electric sky-blue notes, soft violet accents, and warm gold highlights.
+val MidnightNavy = Color(0xFF070E24)
+val DeepOceanSurface = Color(0xFF0B1533)
+val ElevatedNavy = Color(0xFF122048)
+val AccentRoyalBlue = Color(0xFF153D7A)
+val ElectricSkyBlue = Color(0xFF64B5FF)
+val LuminousViolet = Color(0xFFC292FF)
+val WarmAmberGold = Color(0xFFFFBE76)
+
+private val DarkBlueColorScheme = darkColorScheme(
+    primary = ElectricSkyBlue,
+    onPrimary = Color(0xFF00254D),
+    primaryContainer = AccentRoyalBlue,
+    onPrimaryContainer = Color(0xFFD9EDFF),
+    secondary = LuminousViolet,
+    onSecondary = Color(0xFF2E1259),
+    secondaryContainer = Color(0xFF33215E),
+    onSecondaryContainer = Color(0xFFEDD9FF),
+    tertiary = WarmAmberGold,
+    onTertiary = Color(0xFF422600),
+    tertiaryContainer = Color(0xFF4F3412),
+    onTertiaryContainer = Color(0xFFFFE5C2),
+    background = MidnightNavy,
+    onBackground = Color(0xFFE6EEFF),
+    surface = DeepOceanSurface,
+    onSurface = Color(0xFFE6EEFF),
+    surfaceVariant = Color(0xFF15254F),
+    onSurfaceVariant = Color(0xFFAEC0E6),
+    surfaceContainerLowest = Color(0xFF050A1C),
+    surfaceContainerLow = Color(0xFF0D183B),
+    surfaceContainer = ElevatedNavy,
+    surfaceContainerHigh = Color(0xFF182A5C),
+    surfaceContainerHighest = Color(0xFF213772),
+    outline = Color(0xFF3D568C),
+    outlineVariant = Color(0xFF223666),
+    error = Color(0xFFFF8A8A),
+    onError = Color(0xFF4D0009),
+    errorContainer = Color(0xFF691420),
+    onErrorContainer = Color(0xFFFFDAD6)
 )
 
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFFA5B4FC),
-    onPrimary = Color(0xFF1E1B4B),
-    primaryContainer = Color(0xFF3730A3),
-    onPrimaryContainer = Color(0xFFE0E7FF),
-    secondary = Color(0xFF5EEAD4),
-    onSecondary = Color(0xFF042F2E),
-    secondaryContainer = Color(0xFF115E59),
-    onSecondaryContainer = Color(0xFFCCFBF1),
-    tertiary = Color(0xFFFCD34D),
-    onTertiary = Color(0xFF451A03),
-    background = Color(0xFF0F172A),
-    surface = Color(0xFF1E293B),
-    surfaceVariant = Color(0xFF334155),
-    onSurfaceVariant = Color(0xFFCBD5E1)
+private val LightBlueColorScheme = lightColorScheme(
+    primary = Color(0xFF154E9B),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFD6E4FF),
+    onPrimaryContainer = Color(0xFF001B44),
+    secondary = Color(0xFF5B3F9E),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE8DDFF),
+    onSecondaryContainer = Color(0xFF1E0B4B),
+    tertiary = Color(0xFF9C5E14),
+    onTertiary = Color.White,
+    background = Color(0xFFF3F6FC),
+    onBackground = Color(0xFF0D1B3E),
+    surface = Color(0xFFF8FAFF),
+    onSurface = Color(0xFF0D1B3E),
+    surfaceVariant = Color(0xFFE1E8F8),
+    onSurfaceVariant = Color(0xFF3F5177),
+    outline = Color(0xFF7283A8)
 )
 
 @Composable
 fun MusicDiscoveryTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColors
-        else -> LightColors
-    }
+    val colorScheme = if (darkTheme) DarkBlueColorScheme else LightBlueColorScheme
 
     MaterialTheme(
         colorScheme = colorScheme,
